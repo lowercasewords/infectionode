@@ -20,14 +20,22 @@ pub struct Network {
 }
 
 impl Node {
-    /// todo!
-    pub fn become_infected(&mut self) -> Result<(), String> {
+    /// Create a healthy node.
+    fn new() -> Self {
+        Self { infected: false }
+    }
+    /// Turns `this` instance of the node into infected node.
+    fn become_infected(&mut self) -> Result<(), String> {
         if self.infected {
             Err(String::from("An infected node cannot get infected!"))
         } else {
             self.infected = true;
             Ok(())
         }
+    }
+    /// Checks if `this` node is infected.
+    fn is_infected(&self) -> bool {
+        self.infected
     }
 }
 
@@ -36,5 +44,9 @@ impl Network {
         Self {
             nodes: Vec::with_capacity(max_nodes),
         }
+    }
+
+    pub fn attempt_infection(source: &Node, target: &Node) -> Result<(), String> {
+        todo!()
     }
 }

@@ -25,22 +25,54 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let engine: NetworkEngine = NetworkEngine::new(DEFAULT_NETWORK_SIZE, DEFAULT_STEPS);
 
+    entine.run();
+
     Ok(())
 }
 
-/// 1) Controls the Network
-/// 2) Moves the simulation along in increments/steps
-/// 3) Prints the status/resust table
+/// Engine that controls the primary simulation through puppeting the given network. Entire simulation is encapsulated in this engine.
 struct NetworkEngine {
     network: Network,
-    steps: usize,
+    current_step: usize,
+    max_steps: usize,
 }
 
 impl NetworkEngine {
-    pub fn new(network_size: usize, steps: usize) -> Self {
+    /// Creates the simulation, alongside with encapsulated Network.
+    pub fn new(network_size: usize, steps: usize) -> Result<Self, String> {
         Self {
             network: Network::new(network_size),
-            steps,
+            max_steps,
         }
+    }
+
+    /// Starts the simulation.
+    pub fn run(&mut self) {
+        todo!()
+    }
+
+    /// Ends the simulation.
+    pub fn exit(&mut self) {
+        todo!()
+    }
+
+    /// Advances the simulation by one step.
+    pub fn step(&mut self) {
+        todo!()
+    }
+
+    /// Determines whether the simulation should terminate.
+    fn is_finished(&self) -> bool {
+        todo!()
+    }
+
+    /// Prints the current network statistics.
+    fn print_status(&self) {
+        todo!()
+    }
+
+    /// Generates the final simulation report.
+    fn print_report(&self) {
+        todo!()
     }
 }
