@@ -17,15 +17,17 @@ use std::error::Error;
 const DEFAULT_NETWORK_SIZE: usize = 4;
 const DEFAULT_STEPS: usize = 1;
 
+const MIN_STEPS: usize = 1;
+
 /// The entry point of the network simulation.
 ///
 /// Allows user to run one network simulation at the time with different allowed configurations.
 fn main() -> Result<(), Box<dyn Error>> {
     println!("Welcome to `infectionode`!");
 
-    let engine: NetworkEngine = NetworkEngine::new(DEFAULT_NETWORK_SIZE, DEFAULT_STEPS);
+    let mut engine: NetworkEngine = NetworkEngine::new(DEFAULT_NETWORK_SIZE, DEFAULT_STEPS)?;
 
-    entine.run();
+    engine.run();
 
     Ok(())
 }
@@ -34,15 +36,20 @@ fn main() -> Result<(), Box<dyn Error>> {
 struct NetworkEngine {
     network: Network,
     current_step: usize,
-    max_steps: usize,
+    steps: usize,
 }
 
 impl NetworkEngine {
     /// Creates the simulation, alongside with encapsulated Network.
     pub fn new(network_size: usize, steps: usize) -> Result<Self, String> {
-        Self {
-            network: Network::new(network_size),
-            max_steps,
+        if steps < MIN_STEPS {
+            Err(format!("Steps {steps} cannot be below {MIN_STEPS}."))
+        } else {
+            Ok(Self {
+                network: Network::new(network_size)?,
+                current_step: 0,
+                steps,
+            })
         }
     }
 

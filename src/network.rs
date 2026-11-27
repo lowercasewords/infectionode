@@ -8,7 +8,8 @@ const MIN_NETWORK_SIZE: usize = 1;
 
 /// The smallest object on the network, the network essentially is defined by the nodes. Analagous to an `endpoint` in the network.
 ///
-/// The core idea is that each individual Node does not have any meaningful functionallity on its own. A node does not know about the existance of other nodes. Even though in the real network, a node (endpoint) has at least the knowledge of the gateway and is able to send messages to it, these two aspects are absent in our simulation. 
+/// The core idea is that each individual Node does not have any meaningful functionallity on its own. A node does not know about the existance of other nodes. Even though in the real network, a node (endpoint) has at least the knowledge of the gateway and is able to send messages to it, these two aspects are absent in our simulation.
+#[derive(Default, Clone)]
 struct Node {
     infected: bool,
 }
@@ -48,13 +49,66 @@ impl Node {
 }
 
 impl Network {
-    pub fn new(max_nodes: usize) -> Self {
-        Self {
-            nodes: Vec::with_capacity(max_nodes),
+    pub fn new(max_nodes: usize) -> Result<Self, String> {
+        if MIN_NETWORK_SIZE < max_nodes || max_nodes > MAX_NETWORK_SIZE {
+            Err(format!(
+                "Cannot create a node of size {max_nodes}. Must be at least {MIN_NETWORK_SIZE} and at most {MAX_NETWORK_SIZE}."
+            ))
+        } else {
+            Ok(Self {
+                nodes: vec![Node::default(); max_nodes],
+                adjacency: vec![vec![0; 2]; max_nodes],
+            })
         }
     }
 
-    pub fn attempt_infection(source: &Node, target: &Node) -> Result<(), String> {
+    /// Generates connections between network nodes.
+    fn generate_connections(&mut self) {
         todo!()
+    }
+
+    /// Introduces the initial infection into the network.
+    ///
+    /// Returns the number of infected nodes.
+    pub fn introduce_infection(&mut self) -> usize {
+        todo!()
+    }
+
+    /// Attempts to infect a neighboring node.
+    ///
+    /// Returns true if the infection was successful.
+    pub fn attempt_infection(
+        &mut self,
+        source: usize,
+        target: usize,
+        infection_succeeds: bool,
+    ) -> Result<bool, String> {
+        todo!()
+    }
+
+    /// Returns the number of infected nodes.
+    pub fn infected_count(&self) -> usize {
+        self.node_count() - self.healthy_count()
+    }
+
+    /// Returns the number of healthy nodes.
+    pub fn healthy_count(&self) -> usize {
+        let mut count: usize = 0;
+        for node in &self.nodes {
+            if !node.is_infected() {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    /// Returns the total number of nodes.
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Returns whether all nodes are infected.
+    pub fn all_infected(&self) -> bool {
+        self.healthy_count() == 0
     }
 }
