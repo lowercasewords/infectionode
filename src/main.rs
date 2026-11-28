@@ -11,11 +11,15 @@
 
 mod network;
 
+use network::MAX_NETWORK_SIZE;
+use network::MIN_NETWORK_SIZE;
 use network::Network;
 use std::error::Error;
+use std::io;
+use std::io::Write;
 
 const DEFAULT_NETWORK_SIZE: usize = 4;
-const DEFAULT_STEPS: usize = 1;
+const DEFAULT_STEP_INCREMENT: usize = 1;
 
 const MIN_STEPS: usize = 1;
 
@@ -25,7 +29,7 @@ const MIN_STEPS: usize = 1;
 fn main() -> Result<(), Box<dyn Error>> {
     println!("Welcome to `infectionode`!");
 
-    let mut engine: NetworkEngine = NetworkEngine::new(DEFAULT_NETWORK_SIZE, DEFAULT_STEPS)?;
+    let mut engine: NetworkEngine = NetworkEngine::configure_simulation();
 
     engine.run();
 
@@ -36,22 +40,40 @@ fn main() -> Result<(), Box<dyn Error>> {
 struct NetworkEngine {
     network: Network,
     current_step: usize,
-    steps: usize,
+    step_increment: usize,
+}
+
+macro_rules! usize_input {
+    ($prompt:expr, $default_value:expr) => {{
+        print!("{}", $prompt);
+        io::stdout().flush().unwrap();
+
+        let mut stdin_input = String::new();
+        io::stdin().read_line(&mut stdin_input).unwrap();
+
+        let received_input: Result<usize, std::num::ParseIntError> = stdin_input.trim().parse();
+
+        match received_input {
+            Ok(result) => result,
+            Err(_error) => {
+                println!("Invalid input.\n\tUsing default value {}", $default_value);
+                $default_value
+            }
+        }
+    }};
 }
 
 impl NetworkEngine {
+    /*
     /// Creates the simulation, alongside with encapsulated Network.
-    pub fn new(network_size: usize, steps: usize) -> Result<Self, String> {
-        if steps < MIN_STEPS {
-            Err(format!("Steps {steps} cannot be below {MIN_STEPS}."))
-        } else {
-            Ok(Self {
-                network: Network::new(network_size)?,
-                current_step: 0,
-                steps,
-            })
+    pub fn new() -> Self {
+        Self {
+            network: None,
+            current_step: 0,
+            step_increment: DEFAULT_STEP_INCREMENT,
         }
     }
+    */
 
     /// Starts the simulation.
     pub fn run(&mut self) {
@@ -63,6 +85,25 @@ impl NetworkEngine {
         todo!()
     }
 
+    /// Configures the simulation.
+    ///
+    /// Configuration of the network rebuilds the network from scratch.
+    pub fn configure_simulation() -> Self {
+        let network_size: usize = usize_input!(
+            format!(
+                "Configure # of nodes in the network.\n\tMIN: {}\n\tMAX: {}\n->",
+                MIN_NETWORK_SIZE, MAX_NETWORK_SIZE
+            ),
+            DEFAULT_NETWORK_SIZE
+        );
+        println!("Network size of {}", network_size);
+        Self {
+            network: Network::new(network_size).unwrap(),
+            current_step: 0,
+            step_increment: DEFAULT_STEP_INCREMENT,
+        }
+    }
+
     /// Advances the simulation by one step.
     pub fn step(&mut self) {
         todo!()
@@ -70,7 +111,7 @@ impl NetworkEngine {
 
     /// Determines whether the simulation should terminate.
     fn is_finished(&self) -> bool {
-        todo!()
+        self.network.all_infected()
     }
 
     /// Prints the current network statistics.
