@@ -1,10 +1,12 @@
 //! By Artur Agalarian
 //! Defines and implements the individual parts of the network.
 
+use rand::prelude::*;
+
 /// Maximum possible number of nodes in the network.
-const MAX_NETWORK_SIZE: usize = 1000;
+pub const MAX_NETWORK_SIZE: usize = 1000;
 /// Minimum possible number of nodes in the network.
-const MIN_NETWORK_SIZE: usize = 1;
+pub const MIN_NETWORK_SIZE: usize = 2;
 
 /// The smallest object on the network, the network essentially is defined by the nodes. Analagous to an `endpoint` in the network.
 ///
@@ -12,20 +14,6 @@ const MIN_NETWORK_SIZE: usize = 1;
 #[derive(Default, Clone)]
 struct Node {
     infected: bool,
-}
-
-/// The simulated network which has two primary purposes.
-///
-/// Acts as a collection of the varied number of nodes. Ultimately, nodes are represented as an undirected graph, either cyclic or acyclic.
-/// Provides the node communication mechanisms to the Network Engine. All functionallity in this struct is not intended to be used outside the Network Engine.
-pub struct Network {
-    /// List of real nodes on the network.
-    nodes: Vec<Node>,
-    /// Basic adjacency list representing connections between nodes via indices. Indices coorelate to nodes in `nodes` list.
-    ///
-    /// 1) Each index corresponds to a node.
-    /// 2) Each inner Vec contains the indices of its neighbors.
-    adjacency: Vec<Vec<usize>>,
 }
 
 impl Node {
@@ -48,23 +36,125 @@ impl Node {
     }
 }
 
+/// The simulated network which has two primary purposes.
+///
+/// Acts as a collection of the varied number of nodes. Ultimately, nodes are represented as an undirected graph, either cyclic or acyclic.
+/// Provides the node communication mechanisms to the Network Engine. All functionallity in this struct is not intended to be used outside the Network Engine.
+pub struct Network {
+    /// List of real nodes on the network.
+    nodes: Vec<Node>,
+    /// Basic adjacency list representing connections between nodes via indices. Indices coorelate to nodes in `nodes` list.
+    ///
+    /// 1) Each index corresponds to a node.
+    /// 2) Each inner Vec contains the indices of its neighbors.
+    adjacency_list: Vec<Vec<usize>>,
+    /// The configuration parameters of the network. Such as number of nodes, infection chances, edge creation in the network
+    config: NetworkConfig,
+}
+
+/// Configuration values for the Network applied during the creation of said network.
+#[derive(Debug, Clone, Copy)]
+pub struct NetworkConfig {
+    /// Number of nodes in the network.
+    pub network_size: usize,
+    /// Chance for two random node to be connected by an edge. Meant to be undirected.
+    pub connection_chance: usize,
+    /// The chance for an infected node to successfully infect the healthy/non-infected node.
+    pub infection_chance: usize,
+}
+
 impl Network {
-    pub fn new(max_nodes: usize) -> Result<Self, String> {
-        if MIN_NETWORK_SIZE < max_nodes || max_nodes > MAX_NETWORK_SIZE {
-            Err(format!(
-                "Cannot create a node of size {max_nodes}. Must be at least {MIN_NETWORK_SIZE} and at most {MAX_NETWORK_SIZE}."
-            ))
-        } else {
-            Ok(Self {
-                nodes: vec![Node::default(); max_nodes],
-                adjacency: vec![vec![0; 2]; max_nodes],
-            })
+    pub fn new(config: NetworkConfig) -> Result<Self, String> {
+        if Self::nonvalid_network_size(config.network_size) {
+            return Err(format!(
+                "Cannot create network of size {}. Must be at least {} and at most {}.",
+                config.network_size, MIN_NETWORK_SIZE, MAX_NETWORK_SIZE
+            ));
+        } else if config.connection_chance > 100 {
+            return Err(format!(
+                "Cannot specify connection chance of {}. Must be at least 0% and at most 100%.",
+                config.connection_chance
+            ));
+        } else if config.infection_chance > 100 {
+            return Err(format!(
+                "Cannot specify infection chance of {}. Must be at least 0% and at most 100%.",
+                config.infection_chance
+            ));
         }
+
+        println!("Generating configured network...");
+        // Network construction.
+        let mut network: Network = Self {
+            config,
+            nodes: vec![Node::default(); config.network_size],
+            adjacency_list: vec![Vec::new(); config.network_size]
+        };
+        println!("-> Successfully generated configured network.");
+
+        // Edge generation.
+        println!("Generating network edges...");
+        let generated_edges: usize = network.generate_edges();
+        println!(
+            "-> Successfully generated network with #{} edges.",
+            generated_edges
+        );
+
+        network.print_adjacency_list();
+
+        Ok(network)
     }
 
-    /// Generates connections between network nodes.
-    fn generate_connections(&mut self) {
-        todo!()
+    /// Returns whether the network size is in valid range.
+    fn nonvalid_network_size(network_size: usize) -> bool {
+        //MIN_NETWORK_SIZE > network_size || network_size > MAX_NETWORK_SIZE
+        !(MIN_NETWORK_SIZE..=MAX_NETWORK_SIZE).contains(&network_size)
+    }
+
+    /// Generates predictable and random connections/edges between network nodes.
+    ///
+    /// Every node will always have at least one connection to the other node.
+    /// All connections/edges must be undirected.
+    /// Returns the number of created
+    fn generate_edges(&mut self) -> usize {
+        let node_count = self.node_count();
+        let mut rng = rand::rng();
+        let mut edges_generated: usize = 0;
+
+        if node_count < 2 {
+            return 0;
+        }
+        let mut temp_count: usize = 0;
+        // Connect every node sequentially first to guarantee that every node is connected.
+        for node_index in 0..(node_count - 1) {
+            self.adjacency_list[node_index].push(node_index + 1);
+            self.adjacency_list[node_index + 1].push(node_index);
+            //println!("Connect {} to {}", node_index, node_index + 1);
+            edges_generated += 1;
+        }
+
+        if node_count > 2 {
+          // Connect last and first nodes
+          self.adjacency_list[node_count - 1].push(0);
+          self.adjacency_list[0].push(node_count - 1);
+          //println!("Connect {} to {}", 0, node_count - 1);
+          edges_generated += 1;
+        }
+
+        // Generate random connections.
+        for v1 in 0..node_count {
+            for v2 in (v1 + 1)..node_count {
+                // If not connected already
+                if !self.adjacency_list[v1].contains(&v2)
+                    && rng.random_range(0..=100) <= self.config.connection_chance
+                {
+                    self.adjacency_list[v1].push(v2);
+                    self.adjacency_list[v2].push(v1);
+                    //println!("Connect {} to {}", v1, v2);
+                    edges_generated += 1;
+                }
+            }
+        }
+        edges_generated
     }
 
     /// Introduces the initial infection into the network.
@@ -100,6 +190,25 @@ impl Network {
             }
         }
         count
+    }
+
+    /// Prints this Network as the adjacency list.
+    fn print_adjacency_list(&self) {
+        println!("---- NETWORK ----");
+        for (v1, v2s) in self.adjacency_list.iter().enumerate() {
+            if v2s.is_empty() {
+              println!("{}: None", v1);
+            }
+            else {
+              // Iterate through each vertex connected to v1.
+              let str_v2s: String = v2s
+                  .iter()
+                  .map(|v2| v2.to_string())
+                  .collect::<Vec<String>>()
+                  .join(" -> ");
+              println!("{}: {}", v1, str_v2s);
+            }
+        }
     }
 
     /// Returns the total number of nodes.
