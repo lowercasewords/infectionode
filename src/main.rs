@@ -37,35 +37,77 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut engine: NetworkEngine = NetworkEngine::configure_simulation()?;
 
-    engine.run();
+    let mut option: usize = 0;
+
+    loop {
+        if engine.user_interface() {
+            println!("Exiting...");
+            break;
+        }
+    }
 
     Ok(())
 }
 
 /// Engine that controls the primary simulation through puppeting the given network. Entire simulation is encapsulated in this engine.
 struct NetworkEngine {
+    /// Only a valid (and existing) option.
+    previous_option: usize,
     network: Network,
     current_step: usize,
     step_increment: usize,
 }
 
+/// Checks for invalid input, lower and upper bounds for the input, if any errors encountered, resorting to the default value isntead of user provided value.
 macro_rules! usize_input {
-    ($prompt:expr, $default_value:expr) => {{
-        print!("{}", $prompt);
+    () => {{
+        print!("\n\t-> ");
         io::stdout().flush().unwrap();
 
         let mut stdin_input = String::new();
         io::stdin().read_line(&mut stdin_input).unwrap();
 
-        let received_input: Result<usize, std::num::ParseIntError> = stdin_input.trim().parse();
+        let received_input: &str = stdin_input.trim();
 
-        match received_input {
-            Ok(result) => result,
-            Err(_error) => {
-                println!("Invalid input.\n\tUsing default value {}", $default_value);
-                $default_value
+        if received_input.is_empty() {
+            Err("")
+        } else {
+            match received_input.parse::<usize>() {
+                Ok(result) => Ok(result),
+                Err(_) => Err(""),
             }
         }
+    }};
+    ($prompt:expr, $default_value:expr, $min_bound:expr, $max_bound:expr) => {{
+        print!("{}\n\t-> ", $prompt);
+        io::stdout().flush().unwrap();
+
+        let mut return_value: usize = $default_value;
+        let mut stdin_input = String::new();
+        io::stdin().read_line(&mut stdin_input).unwrap();
+
+        let received_input: Result<usize, std::num::ParseIntError> = stdin_input.trim().parse();
+        let valid_input_range = $min_bound..=$max_bound;
+
+        match received_input {
+            Ok(result) => {
+                if !valid_input_range.contains(&result) {
+                    eprintln!(
+                        "Value `{}` must be at least `{}` and at most `{}`",
+                        result, $min_bound, $min_bound
+                    );
+                    eprintln!("\n\tUsing default value `{}`", $default_value);
+                } else {
+                    return_value = result; // Retrieves user input successfully.
+                }
+            }
+            Err(_error) => {
+                eprintln!("Invalid input.");
+                // Defaulting...
+                eprintln!("\n\tUsing default value `{}`", $default_value);
+            }
+        }
+        return_value
     }};
 }
 
@@ -86,26 +128,44 @@ impl NetworkEngine {
     pub fn configure_simulation() -> Result<Self, String> {
         let network_size: usize = usize_input!(
             format!(
-                "Configure # of nodes in the network.\n\tMIN: {}\n\tMAX: {}\n->",
+                "Configure # of nodes in the network.\n\tMIN: {}\n\tMAX: {}",
                 MIN_NETWORK_SIZE, MAX_NETWORK_SIZE
             ),
-            DEFAULT_NETWORK_SIZE
+            DEFAULT_NETWORK_SIZE,
+            MIN_NETWORK_SIZE,
+            MAX_NETWORK_SIZE
         );
 
         let connection_chance: usize = usize_input!(
             format!(
-                "Configure the chance for 2 random nodes to be connected.\n\tMIN: {}\n\tMAX: {}\n->",
+                "Configure the chance for 2 random nodes to be connected.\n\tMIN: {}\n\tMAX: {}",
                 0, 100
             ),
-            DEFAULT_CONNECTION_CHANCE
+            DEFAULT_CONNECTION_CHANCE,
+            0,
+            100
+        );
+
+        let starting_infected_nodes: usize = usize_input!(
+            format!(
+                "Configure how many nodes will start as infected.\n\tMIN: {}\n\tMAX: {}",
+                1,
+                network_size - 1
+            ),
+            network_size/2,
+            1,
+            network_size - 1
         );
 
         let infection_chance: usize = usize_input!(
             format!(
-                "Configure the infection chance.\n\tMIN: {}\n\tMAX: {}\n->",
-                0, 100
+                "Configure the infection chance.\n\tMIN: {}\n\tMAX: {}",
+                network::MIN_INFECTION_CHANCE,
+                100
             ),
-            DEFAULT_CONNECTION_CHANCE
+            DEFAULT_INFECTION_CHANCE,
+            network::MIN_INFECTION_CHANCE,
+            100
         );
 
         // Configuration for the network.
@@ -113,6 +173,7 @@ impl NetworkEngine {
             network_size,
             connection_chance,
             infection_chance,
+            starting_infected_nodes,
         };
 
         // Network instance configured by the user.
@@ -123,14 +184,79 @@ impl NetworkEngine {
             network: configured_network,
             current_step: 0,
             step_increment: 0,
+            previous_option: 0,
         });
 
         sim
     }
 
+    /// Provides the user interface for running and analyzing the simulation.
+    ///
+    /// Returns true if the user interface wants to stop.
+    pub fn user_interface(&mut self) -> bool {
+        println!("\n");
+        println!("==============================================");
+        println!("==============================================");
+        println!("==============================================");
+        println!(
+            "============ Current Step: {} ============",
+            self.current_step
+        );
+        println!(
+            "============ Step Increment: {} ============",
+            self.step_increment
+        );
+        println!("\t`Enter` to continue... (or any non-number).");
+        println!("1: Step-in");
+        println!("2: Print `Network Adjacency List`");
+        println!("3: Skip Simulation to the End.");
+        println!("0: Exit.");
+        println!("==============================================");
+        println!("==============================================");
+        println!("==============================================");
+
+        // Capture user input to execute given option.
+        let option: usize = usize_input!().unwrap_or(self.previous_option);
+        let mut option_recognized: bool = true;
+        let mut should_exit: bool = false;
+
+        // Some usize number was given, pick from one of the numbered options!
+        match option {
+            0 => {
+                println!("--> Exiting...");
+                should_exit = true;
+            }
+            1 => {
+                println!("--> Stepping...");
+                self.step()
+            }
+            2 => {
+                println!("--> Printing Network...");
+                self.print_network();
+            }
+            3 => {
+                println!("--X Not implemented!");
+            }
+            _ => {
+                println!("--X Option: {} not found!", option);
+                option_recognized = false;
+            }
+        }
+        if option_recognized {
+            self.previous_option = option;
+        }
+        should_exit
+    }
+
     /// Advances the simulation by one step.
     pub fn step(&mut self) {
+        self.print_status();
         todo!()
+    }
+
+    /// Prints the network.
+    pub fn print_network(&self) {
+        self.network.print_adjacency_list()
     }
 
     /// Determinea whether the simulation should terminate.
@@ -139,8 +265,25 @@ impl NetworkEngine {
     }
 
     /// Prints the current network statistics.
+    ///
+    /// AI was used to create the print formatting.
     fn print_status(&self) {
-        todo!()
+        let total = self.network.node_count();
+        let infected = self.network.infected_count();
+        let healthy = self.network.healthy_count();
+
+        println!();
+        println!("+--------------------------------------+");
+        println!("|          NETWORK STATISTICS          |");
+        println!("+--------------------------------------+");
+        println!("| Current Step:    {:>19} |", self.current_step);
+        println!("| Step Increment:   {:>19} |", self.step_increment);
+        println!("+--------------------------------------+");
+        println!("| Total Nodes:     {:>19} |", total);
+        println!("| Healthy Nodes:   {:>19} |", healthy);
+        println!("| Infected Nodes:  {:>19} |", infected);
+        println!("+--------------------------------------+");
+        println!();
     }
 
     /// Generates the final simulation report.

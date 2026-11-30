@@ -2,37 +2,61 @@
 //! Defines and implements the individual parts of the network.
 
 use rand::prelude::*;
+use rand::seq::index::sample;
 
 /// Maximum possible number of nodes in the network.
 pub const MAX_NETWORK_SIZE: usize = 1000;
 /// Minimum possible number of nodes in the network.
 pub const MIN_NETWORK_SIZE: usize = 2;
+pub const MIN_INFECTION_CHANCE: usize = 1;
+
+/// Exists to represent the status of a node instance via text icon.
+#[derive(Default, Clone, PartialEq)]
+enum Status {
+  Infected,
+  #[default] Healthy
+}
+impl Status {
+  fn to_char(&self) -> char {
+    match self {
+      Status::Infected => 'X',
+      Status::Healthy => '-',
+    }
+  }
+}
 
 /// The smallest object on the network, the network essentially is defined by the nodes. Analagous to an `endpoint` in the network.
 ///
 /// The core idea is that each individual Node does not have any meaningful functionallity on its own. A node does not know about the existance of other nodes. Even though in the real network, a node (endpoint) has at least the knowledge of the gateway and is able to send messages to it, these two aspects are absent in our simulation.
 #[derive(Default, Clone)]
 struct Node {
-    infected: bool,
+    status: Status 
 }
 
 impl Node {
     /// Create a healthy node.
     fn new() -> Self {
-        Self { infected: false }
+        Self { status: Status::Healthy }
     }
     /// Turns `this` instance of the node into infected node.
-    fn become_infected(&mut self) -> Result<(), String> {
-        if self.infected {
-            Err(String::from("An infected node cannot get infected!"))
+    ///
+    /// Returns true if the node was not infected beforehand.
+    fn become_infected(&mut self) -> bool {
+        if self.status == Status::Infected {
+          false
         } else {
-            self.infected = true;
-            Ok(())
+          self.status = Status::Infected;
+          true
         }
     }
     /// Checks if `this` node is infected.
     fn is_infected(&self) -> bool {
-        self.infected
+        self.status == Status::Infected
+    }
+    
+    /// Returns the text character representation of the status of this node.
+    pub fn get_icon(&self) -> char {
+      self.status.to_char()
     }
 }
 
@@ -61,6 +85,8 @@ pub struct NetworkConfig {
     pub connection_chance: usize,
     /// The chance for an infected node to successfully infect the healthy/non-infected node.
     pub infection_chance: usize,
+    /// How many nodes will start out as infected.
+    pub starting_infected_nodes: usize,
 }
 
 impl Network {
@@ -75,21 +101,23 @@ impl Network {
                 "Cannot specify connection chance of {}. Must be at least 0% and at most 100%.",
                 config.connection_chance
             ));
-        } else if config.infection_chance > 100 {
+        } else if config.infection_chance < MIN_INFECTION_CHANCE || config.infection_chance > 100 {
             return Err(format!(
-                "Cannot specify infection chance of {}. Must be at least 0% and at most 100%.",
-                config.infection_chance
+                "Cannot specify infection chance of {}. Must be at least {}% and at most 100%.",
+                config.infection_chance, MIN_INFECTION_CHANCE
             ));
         }
 
-        println!("Generating configured network...");
+        println!("Generating barebone network...");
         // Network construction.
         let mut network: Network = Self {
             config,
             nodes: vec![Node::default(); config.network_size],
-            adjacency_list: vec![Vec::new(); config.network_size]
+            adjacency_list: vec![Vec::new(); config.network_size],
         };
-        println!("-> Successfully generated configured network.");
+        println!("-> Successfully generated barebone network.");
+
+        println!("Applying configurations...");
 
         // Edge generation.
         println!("Generating network edges...");
@@ -99,11 +127,88 @@ impl Network {
             generated_edges
         );
 
-        network.print_adjacency_list();
+        // Infection introduction.
+        println!(
+            "Introducing infection into random #{} nodes...",
+            config.starting_infected_nodes
+        );
+        let infected_nodes: usize = network.introduce_infection();
+        println!("-> Successfully infected random #{} nodes.", infected_nodes);
 
         Ok(network)
     }
 
+    /// Attempts to infect a neighboring node.
+    ///
+    /// Returns true if the infection was successful.
+    pub fn attempt_infection(
+        &mut self,
+        source: usize,
+        target: usize,
+        infection_succeeds: bool,
+    ) -> Result<bool, String> {
+        let mut rng = rand::rng();
+
+        if rng.random_range(0..100) < self.config.infection_chance
+            && !self.nodes[target].is_infected()
+        {
+            let result: bool = self.nodes[target].become_infected();
+            if !result {
+                Err("ERR: Attempted to infected infected node!".to_string())
+            } else {
+                Ok(result)
+            }
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// Returns the number of infected nodes.
+    pub fn infected_count(&self) -> usize {
+        self.node_count() - self.healthy_count()
+    }
+
+    /// Returns the number of healthy nodes.
+    pub fn healthy_count(&self) -> usize {
+        let mut count: usize = 0;
+        for node in &self.nodes {
+            if !node.is_infected() {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    pub fn print_legend(){
+    }
+
+    /// Prints this Network as the adjacency list.
+    pub fn print_adjacency_list(&self) {
+        println!("---- NETWORK ----");
+        for (v1, v2s) in self.adjacency_list.iter().enumerate() {
+            let v1_status: char = self.nodes[v1].get_icon();
+            if v2s.is_empty() {
+                println!("({},{}): None", v1, v1_status);
+            } else {
+                // Iterate through each vertex connected to v1.
+                let str_v2s: String = v2s
+                    .iter()
+                    .map(|v2| format!("({},{})", v2, self.nodes[*v2].get_icon()))
+                    .collect::<Vec<String>>()
+                    .join(" -> ");
+                println!("({},{}): {}", v1, v1_status, str_v2s);
+            }
+        }
+    }
+    /// Returns the total number of nodes.
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Returns whether all nodes are infected.
+    pub fn all_infected(&self) -> bool {
+        self.healthy_count() == 0
+    }
     /// Returns whether the network size is in valid range.
     fn nonvalid_network_size(network_size: usize) -> bool {
         //MIN_NETWORK_SIZE > network_size || network_size > MAX_NETWORK_SIZE
@@ -133,11 +238,11 @@ impl Network {
         }
 
         if node_count > 2 {
-          // Connect last and first nodes
-          self.adjacency_list[node_count - 1].push(0);
-          self.adjacency_list[0].push(node_count - 1);
-          //println!("Connect {} to {}", 0, node_count - 1);
-          edges_generated += 1;
+            // Connect last and first nodes
+            self.adjacency_list[node_count - 1].push(0);
+            self.adjacency_list[0].push(node_count - 1);
+            //println!("Connect {} to {}", 0, node_count - 1);
+            edges_generated += 1;
         }
 
         // Generate random connections.
@@ -145,7 +250,7 @@ impl Network {
             for v2 in (v1 + 1)..node_count {
                 // If not connected already
                 if !self.adjacency_list[v1].contains(&v2)
-                    && rng.random_range(0..=100) <= self.config.connection_chance
+                    && rng.random_range(0..100) < self.config.connection_chance
                 {
                     self.adjacency_list[v1].push(v2);
                     self.adjacency_list[v2].push(v1);
@@ -160,64 +265,30 @@ impl Network {
     /// Introduces the initial infection into the network.
     ///
     /// Returns the number of infected nodes.
-    pub fn introduce_infection(&mut self) -> usize {
-        todo!()
-    }
+    fn introduce_infection(&mut self) -> usize {
+        let mut rng = rand::rng();
+        // This counter acts more as the confirmation that a set number of nodes that require to be infected actually become infected.
+        let mut infected_nodes: usize = 0;
 
-    /// Attempts to infect a neighboring node.
-    ///
-    /// Returns true if the infection was successful.
-    pub fn attempt_infection(
-        &mut self,
-        source: usize,
-        target: usize,
-        infection_succeeds: bool,
-    ) -> Result<bool, String> {
-        todo!()
-    }
+        if self.config.starting_infected_nodes <= self.node_count() {
+            return 0;
+        }
 
-    /// Returns the number of infected nodes.
-    pub fn infected_count(&self) -> usize {
-        self.node_count() - self.healthy_count()
-    }
-
-    /// Returns the number of healthy nodes.
-    pub fn healthy_count(&self) -> usize {
-        let mut count: usize = 0;
-        for node in &self.nodes {
-            if !node.is_infected() {
-                count += 1;
+        let infected_indices = sample(
+            &mut rng,
+            self.node_count(),
+            self.config.starting_infected_nodes,
+        );
+        for node_index in infected_indices.iter() {
+            if self.nodes[node_index].become_infected() {
+                infected_nodes += 1;
+            } else {
+                println!(
+                    "ERROR:\n\tNode {} was already infected before introduction of the infection.",
+                    node_index
+                );
             }
         }
-        count
-    }
-
-    /// Prints this Network as the adjacency list.
-    fn print_adjacency_list(&self) {
-        println!("---- NETWORK ----");
-        for (v1, v2s) in self.adjacency_list.iter().enumerate() {
-            if v2s.is_empty() {
-              println!("{}: None", v1);
-            }
-            else {
-              // Iterate through each vertex connected to v1.
-              let str_v2s: String = v2s
-                  .iter()
-                  .map(|v2| v2.to_string())
-                  .collect::<Vec<String>>()
-                  .join(" -> ");
-              println!("{}: {}", v1, str_v2s);
-            }
-        }
-    }
-
-    /// Returns the total number of nodes.
-    pub fn node_count(&self) -> usize {
-        self.nodes.len()
-    }
-
-    /// Returns whether all nodes are infected.
-    pub fn all_infected(&self) -> bool {
-        self.healthy_count() == 0
+        infected_nodes
     }
 }
