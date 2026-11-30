@@ -148,38 +148,6 @@ impl Network {
         Ok(network)
     }
 
-    /// Attempts to infect a neighboring node.
-    ///
-    /// Returns true if the infection was successful.
-    pub fn attempt_infection(
-        &mut self,
-        source: usize,
-        target: usize,
-        infection_succeeds: bool,
-    ) -> Result<bool, String> {
-        let mut rng = rand::rng();
-
-        if rng.random_range(0..100) < self.config.infection_chance
-            && !self.nodes[target].is_infected()
-        {
-            let result: bool = self.nodes[target].become_infected();
-            if !result {
-                Err("ERR: Attempted to infected infected node!".to_string())
-            } else {
-                self.update_infected_status(source);
-                self.update_infected_status(target);
-                Ok(result)
-            }
-        } else {
-            Ok(false)
-        }
-    }
-
-    /// Returns one random infected node that has at least one non-infected neightbor node.
-    pub fn choose_infection(&self) -> Option<usize> {
-        self.active_infected.choose(&mut rand::rng()).copied()
-    }
-
     /// Prints the Legend for the node icons.
     pub fn print_legend() {
         println!("Node Status Icons:");
@@ -235,6 +203,74 @@ impl Network {
     /// Returns whether all nodes are infected.
     pub fn are_all_infected(&self) -> bool {
         self.get_healthy_count() == 0
+    }
+
+    /// Returns one random infected node that has at least one non-infected neightbor node.
+    fn choose_infection(&self) -> Option<usize> {
+        self.active_infected.choose(&mut rand::rng()).copied()
+    }
+
+    /// Returns the noninfected neighbor of a `source` node.
+    fn get_uninfected_neighbor(&self, source_i: usize) -> Option<usize> {
+        self.adjacency_list[source_i]
+            .iter()
+            .copied()
+            .filter(|&v2| !self.nodes[v2].is_infected())
+            .choose(&mut rand::rng())
+    }
+
+    /// Returns the index of a random healthy node next to the infected node to infected.
+    ///
+    /// The real purpose of this function is to return nodes to attempt the infection on, hence the name of the function.
+    fn choose_to_infect(&self) -> Option<usize> {
+        let infected_node: usize = self.choose_infection()?;
+        self.get_uninfected_neighbor(infected_node)
+    }
+
+    /// Attempts to infect a neighboring node.
+    ///
+    /// Returns the two vertices corresponding to infected and healthy nodes, respectivelly, with boolean indicating whether infected node infected the healthy node.
+    pub fn attempt_infection(&mut self) -> Result<(usize, usize, bool), String> {
+        let mut rng = rand::rng();
+        // Check for valid infection source.
+        let Some(source) = self.choose_infection() else {
+            return Err(
+                "Err: Could not find an infected node which will attempt infection.".to_string(),
+            );
+        };
+        // Check for valid noninfected target.
+        let Some(target) = self.get_uninfected_neighbor(source) else {
+            return Err("Err: Could not find a noninfected node to be affected.".to_string());
+        };
+
+        // Actual infection
+        if rng.random_range(0..100) < self.config.infection_chance {
+            self.infect_node(source, target)?;
+            Ok((source, target, true))
+        } else {
+            Ok((source, target, false))
+        }
+    }
+
+    /// Performs a successful infection on a noninfected node.
+    fn infect_node(&mut self, infected: usize, noninfected: usize) -> Result<(), String> {
+        if !self.nodes.get(infected).is_some() {
+            return Err(format!("Err: Infected node {} was not found.", infected));
+        };
+        if !self.nodes.get(noninfected).is_some() {
+            return Err(format!(
+                "Err: Noninfected node {} was not found.",
+                noninfected
+            ));
+        };
+        let has_infected: bool = self.nodes[noninfected].become_infected();
+        if !has_infected {
+            return Err("Err: Tried to infect already infected node.".to_string());
+        }
+        self.update_infected_status(infected);
+        self.update_infected_status(noninfected);
+
+        Ok(())
     }
 
     /// Updates the active status for a given infected nodes

@@ -265,8 +265,45 @@ impl NetworkEngine {
 
     /// Advances the simulation by one step.
     pub fn step(&mut self) {
+        // Stop if the simulation is done.
+        if self.is_finished() {
+            println!("Simulation has already infected every node.");
+            self.print_status();
+            return;
+        }
+
+        // Give every previously active infected node one attempt.
+        let mut successful_infection = false;
+        let mut success_message: String;
+
+        match self.network.attempt_infection() {
+            Ok((source, target, true)) => {
+                successful_infection = true;
+                success_message = format!("Node {} succeded to infect {}", source, target);
+            }
+            Ok((source, target, false)) => {
+                success_message = format!("Node {} failed to infect {}", source, target);
+            }
+            Err(error) => {
+              success_message = format!("Infection error: {}", error)
+            },
+        }
+
+        // Advance simulation clock.
+        self.current_step += 1;
+
+        println!("Step {} completed. {}", self.current_step, success_message);
+
         self.print_status();
-        todo!()
+
+        if self.is_finished() {
+            println!("All nodes have been infected!");
+        }
+        /*
+        } else if !self.network.has_active_infections() {
+            println!("Infection spread has stopped.");
+        }
+        */
     }
 
     /// Prints the network.
