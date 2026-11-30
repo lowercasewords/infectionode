@@ -19,6 +19,7 @@ use network::NetworkConfig;
 use std::error::Error;
 use std::io;
 use std::io::Write;
+use std::cmp;
 
 const DEFAULT_NETWORK_SIZE: usize = 4;
 const DEFAULT_STEP_INCREMENT: usize = 1;
@@ -145,14 +146,15 @@ impl NetworkEngine {
             0,
             100
         );
-
+  
+        let default_infected_nodes: usize = cmp::min(1, network_size/2);
         let starting_infected_nodes: usize = usize_input!(
             format!(
                 "Configure how many nodes will start as infected.\n\tMIN: {}\n\tMAX: {}",
                 1,
                 network_size - 1
             ),
-            network_size/2,
+            default_infected_nodes,
             1,
             network_size - 1
         );

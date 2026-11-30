@@ -115,7 +115,7 @@ impl Network {
             nodes: vec![Node::default(); config.network_size],
             adjacency_list: vec![Vec::new(); config.network_size],
         };
-        println!("-> Successfully generated barebone network.");
+        println!("-> Successfully generated barebone network of size {}.", network.node_count());
 
         println!("Applying configurations...");
 
@@ -270,10 +270,11 @@ impl Network {
         // This counter acts more as the confirmation that a set number of nodes that require to be infected actually become infected.
         let mut infected_nodes: usize = 0;
 
-        if self.config.starting_infected_nodes <= self.node_count() {
+        if self.config.starting_infected_nodes > self.node_count() || self.config.starting_infected_nodes < 1 {
             return 0;
         }
 
+        // Unique set sample of will-be infected nodesc
         let infected_indices = sample(
             &mut rng,
             self.node_count(),
