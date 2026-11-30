@@ -16,10 +16,11 @@ use network::MIN_NETWORK_SIZE;
 
 use network::Network;
 use network::NetworkConfig;
+use std::cmp;
+use std::cmp::max;
 use std::error::Error;
 use std::io;
 use std::io::Write;
-use std::cmp;
 
 const DEFAULT_NETWORK_SIZE: usize = 4;
 const DEFAULT_STEP_INCREMENT: usize = 1;
@@ -146,8 +147,8 @@ impl NetworkEngine {
             0,
             100
         );
-  
-        let default_infected_nodes: usize = cmp::min(1, network_size/2);
+
+        let default_infected_nodes: usize = cmp::max(1, network_size / 2);
         let starting_infected_nodes: usize = usize_input!(
             format!(
                 "Configure how many nodes will start as infected.\n\tMIN: {}\n\tMAX: {}",
@@ -212,6 +213,7 @@ impl NetworkEngine {
         println!("1: Step-in");
         println!("2: Print `Network Adjacency List`");
         println!("3: Skip Simulation to the End.");
+        println!("4: Print `Network Legend'");
         println!("0: Exit.");
         println!("==============================================");
         println!("==============================================");
@@ -221,26 +223,37 @@ impl NetworkEngine {
         let option: usize = usize_input!().unwrap_or(self.previous_option);
         let mut option_recognized: bool = true;
         let mut should_exit: bool = false;
+        let delimiter: String = "=".repeat(40);
 
         // Some usize number was given, pick from one of the numbered options!
         match option {
             0 => {
                 println!("--> Exiting...");
+                println!("{}", delimiter);
                 should_exit = true;
             }
             1 => {
                 println!("--> Stepping...");
+                println!("{}", delimiter);
                 self.step()
             }
             2 => {
                 println!("--> Printing Network...");
+                println!("{}", delimiter);
                 self.print_network();
             }
             3 => {
                 println!("--X Not implemented!");
+                println!("{}", delimiter);
+            }
+            4 => {
+                println!("--> Printing Legend...");
+                println!("{}", delimiter);
+                Network::print_legend();
             }
             _ => {
                 println!("--X Option: {} not found!", option);
+                println!("{}", delimiter);
                 option_recognized = false;
             }
         }
@@ -263,16 +276,17 @@ impl NetworkEngine {
 
     /// Determinea whether the simulation should terminate.
     fn is_finished(&self) -> bool {
-        self.network.all_infected()
+        self.network.are_all_infected()
     }
 
     /// Prints the current network statistics.
     ///
     /// AI was used to create the print formatting.
     fn print_status(&self) {
-        let total = self.network.node_count();
-        let infected = self.network.infected_count();
-        let healthy = self.network.healthy_count();
+        let total = self.network.get_node_count();
+        let infected = self.network.get_infected_count();
+        let healthy = self.network.get_healthy_count();
+        let active_infected = self.network.get_active_infected_count();
 
         println!();
         println!("+--------------------------------------+");
@@ -284,6 +298,7 @@ impl NetworkEngine {
         println!("| Total Nodes:     {:>19} |", total);
         println!("| Healthy Nodes:   {:>19} |", healthy);
         println!("| Infected Nodes:  {:>19} |", infected);
+        println!("| Active Infected Nodes:  {:>19} |", active_infected);
         println!("+--------------------------------------+");
         println!();
     }

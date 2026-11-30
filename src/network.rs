@@ -3,6 +3,7 @@
 
 use rand::prelude::*;
 use rand::seq::index::sample;
+use std::cmp::max;
 
 /// Maximum possible number of nodes in the network.
 pub const MAX_NETWORK_SIZE: usize = 1000;
@@ -13,16 +14,17 @@ pub const MIN_INFECTION_CHANCE: usize = 1;
 /// Exists to represent the status of a node instance via text icon.
 #[derive(Default, Clone, PartialEq)]
 enum Status {
-  Infected,
-  #[default] Healthy
+    Infected,
+    #[default]
+    Healthy,
 }
 impl Status {
-  fn to_char(&self) -> char {
-    match self {
-      Status::Infected => 'X',
-      Status::Healthy => '-',
+    fn to_char(&self) -> char {
+        match self {
+            Status::Infected => 'X',
+            Status::Healthy => '-',
+        }
     }
-  }
 }
 
 /// The smallest object on the network, the network essentially is defined by the nodes. Analagous to an `endpoint` in the network.
@@ -30,33 +32,35 @@ impl Status {
 /// The core idea is that each individual Node does not have any meaningful functionallity on its own. A node does not know about the existance of other nodes. Even though in the real network, a node (endpoint) has at least the knowledge of the gateway and is able to send messages to it, these two aspects are absent in our simulation.
 #[derive(Default, Clone)]
 struct Node {
-    status: Status 
+    status: Status,
 }
 
 impl Node {
     /// Create a healthy node.
     fn new() -> Self {
-        Self { status: Status::Healthy }
+        Self {
+            status: Status::Healthy,
+        }
     }
     /// Turns `this` instance of the node into infected node.
     ///
     /// Returns true if the node was not infected beforehand.
     fn become_infected(&mut self) -> bool {
         if self.status == Status::Infected {
-          false
+            false
         } else {
-          self.status = Status::Infected;
-          true
+            self.status = Status::Infected;
+            true
         }
     }
     /// Checks if `this` node is infected.
     fn is_infected(&self) -> bool {
         self.status == Status::Infected
     }
-    
+
     /// Returns the text character representation of the status of this node.
     pub fn get_icon(&self) -> char {
-      self.status.to_char()
+        self.status.to_char()
     }
 }
 
@@ -74,6 +78,8 @@ pub struct Network {
     adjacency_list: Vec<Vec<usize>>,
     /// The configuration parameters of the network. Such as number of nodes, infection chances, edge creation in the network
     config: NetworkConfig,
+    /// The indices of the infected nodes in the `nodes` list which have at least one uninfected neighbor node.
+    active_infected: Vec<usize>,
 }
 
 /// Configuration values for the Network applied during the creation of said network.
@@ -91,7 +97,7 @@ pub struct NetworkConfig {
 
 impl Network {
     pub fn new(config: NetworkConfig) -> Result<Self, String> {
-        if Self::nonvalid_network_size(config.network_size) {
+        if Self::is_nonvalid_network_size(config.network_size) {
             return Err(format!(
                 "Cannot create network of size {}. Must be at least {} and at most {}.",
                 config.network_size, MIN_NETWORK_SIZE, MAX_NETWORK_SIZE
@@ -114,8 +120,12 @@ impl Network {
             config,
             nodes: vec![Node::default(); config.network_size],
             adjacency_list: vec![Vec::new(); config.network_size],
+            active_infected: Vec::with_capacity(max(1, config.network_size / 2)),
         };
-        println!("-> Successfully generated barebone network of size {}.", network.node_count());
+        println!(
+            "-> Successfully generated barebone network of size {}.",
+            network.get_node_count()
+        );
 
         println!("Applying configurations...");
 
@@ -156,6 +166,8 @@ impl Network {
             if !result {
                 Err("ERR: Attempted to infected infected node!".to_string())
             } else {
+                self.update_infected_status(source);
+                self.update_infected_status(target);
                 Ok(result)
             }
         } else {
@@ -163,23 +175,16 @@ impl Network {
         }
     }
 
-    /// Returns the number of infected nodes.
-    pub fn infected_count(&self) -> usize {
-        self.node_count() - self.healthy_count()
+    /// Returns one random infected node that has at least one non-infected neightbor node.
+    pub fn choose_infection(&self) -> Option<usize> {
+        self.active_infected.choose(&mut rand::rng()).copied()
     }
 
-    /// Returns the number of healthy nodes.
-    pub fn healthy_count(&self) -> usize {
-        let mut count: usize = 0;
-        for node in &self.nodes {
-            if !node.is_infected() {
-                count += 1;
-            }
-        }
-        count
-    }
-
-    pub fn print_legend(){
+    /// Prints the Legend for the node icons.
+    pub fn print_legend() {
+        println!("Node Status Icons:");
+        println!("Infected node: {}", Status::Infected.to_char());
+        println!("Healthy node: {}", Status::Healthy.to_char());
     }
 
     /// Prints this Network as the adjacency list.
@@ -200,17 +205,58 @@ impl Network {
             }
         }
     }
+
+    /// Returns the number of infected nodes.
+    pub fn get_infected_count(&self) -> usize {
+        self.get_node_count() - self.get_healthy_count()
+    }
+
+    /// Returns the number of healthy nodes.
+    pub fn get_healthy_count(&self) -> usize {
+        let mut count: usize = 0;
+        for node in &self.nodes {
+            if !node.is_infected() {
+                count += 1;
+            }
+        }
+        count
+    }
+
     /// Returns the total number of nodes.
-    pub fn node_count(&self) -> usize {
+    pub fn get_node_count(&self) -> usize {
         self.nodes.len()
     }
 
-    /// Returns whether all nodes are infected.
-    pub fn all_infected(&self) -> bool {
-        self.healthy_count() == 0
+    /// Returns the total number of active infected nodes.
+    pub fn get_active_infected_count(&self) -> usize {
+        self.active_infected.len()
     }
+
+    /// Returns whether all nodes are infected.
+    pub fn are_all_infected(&self) -> bool {
+        self.get_healthy_count() == 0
+    }
+
+    /// Updates the active status for a given infected nodes
+    fn update_infected_status(&mut self, infected_i: usize) {
+        // Is our infected node an active note?
+        let is_active: bool = self.adjacency_list[infected_i]
+            .iter()
+            .any(|&v2| !self.nodes[v2].is_infected());
+
+        match is_active {
+            true => {
+                if !self.active_infected.contains(&infected_i) {
+                    self.active_infected.push(infected_i);
+                }
+            }
+            // Remove all instances just in case there are multiple occurances due to some weird error that shouldn't happen.
+            false => self.active_infected.retain(|&node_i| node_i != infected_i),
+        }
+    }
+
     /// Returns whether the network size is in valid range.
-    fn nonvalid_network_size(network_size: usize) -> bool {
+    fn is_nonvalid_network_size(network_size: usize) -> bool {
         //MIN_NETWORK_SIZE > network_size || network_size > MAX_NETWORK_SIZE
         !(MIN_NETWORK_SIZE..=MAX_NETWORK_SIZE).contains(&network_size)
     }
@@ -221,7 +267,7 @@ impl Network {
     /// All connections/edges must be undirected.
     /// Returns the number of created
     fn generate_edges(&mut self) -> usize {
-        let node_count = self.node_count();
+        let node_count = self.get_node_count();
         let mut rng = rand::rng();
         let mut edges_generated: usize = 0;
 
@@ -270,18 +316,21 @@ impl Network {
         // This counter acts more as the confirmation that a set number of nodes that require to be infected actually become infected.
         let mut infected_nodes: usize = 0;
 
-        if self.config.starting_infected_nodes > self.node_count() || self.config.starting_infected_nodes < 1 {
+        if self.config.starting_infected_nodes > self.get_node_count()
+            || self.config.starting_infected_nodes < 1
+        {
             return 0;
         }
 
         // Unique set sample of will-be infected nodesc
         let infected_indices = sample(
             &mut rng,
-            self.node_count(),
+            self.get_node_count(),
             self.config.starting_infected_nodes,
         );
         for node_index in infected_indices.iter() {
             if self.nodes[node_index].become_infected() {
+                self.update_infected_status(node_index);
                 infected_nodes += 1;
             } else {
                 println!(
