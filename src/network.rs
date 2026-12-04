@@ -118,7 +118,7 @@ impl Network {
         // Network construction.
         let mut network: Network = Self {
             config,
-            nodes: vec![Node::default(); config.network_size],
+            nodes: vec![Node::new(); config.network_size],
             adjacency_list: vec![Vec::new(); config.network_size],
             active_infected: Vec::with_capacity(max(1, config.network_size / 2)),
         };
@@ -205,6 +205,11 @@ impl Network {
         self.get_healthy_count() == 0
     }
 
+    /// Returns whether the infected nodes have no nodes left to infect.
+    pub fn is_stalled(&self) -> bool {
+        self.get_active_infected_count() == 0
+    }
+
     /// Returns one random infected node that has at least one non-infected neightbor node.
     fn choose_infection(&self) -> Option<usize> {
         self.active_infected.choose(&mut rand::rng()).copied()
@@ -222,6 +227,7 @@ impl Network {
     /// Returns the index of a random healthy node next to the infected node to infected.
     ///
     /// The real purpose of this function is to return nodes to attempt the infection on, hence the name of the function.
+    #[warn(dead_code)]
     fn choose_to_infect(&self) -> Option<usize> {
         let infected_node: usize = self.choose_infection()?;
         self.get_uninfected_neighbor(infected_node)
@@ -245,7 +251,7 @@ impl Network {
 
         // Actual infection
         if rng.random_range(0..100) < self.config.infection_chance {
-            self.infect_node(source, target)?;
+            self.infect_node(target)?;
             Ok((source, target, true))
         } else {
             Ok((source, target, false))
@@ -253,22 +259,29 @@ impl Network {
     }
 
     /// Performs a successful infection on a noninfected node.
-    fn infect_node(&mut self, infected: usize, noninfected: usize) -> Result<(), String> {
+    fn infect_node(&mut self, noninfected: usize) -> Result<(), String> {
+        /*
         if !self.nodes.get(infected).is_some() {
             return Err(format!("Err: Infected node {} was not found.", infected));
         };
+        */
         if !self.nodes.get(noninfected).is_some() {
             return Err(format!(
                 "Err: Noninfected node {} was not found.",
                 noninfected
             ));
         };
+        let affected_nodes = self.adjacency_list[noninfected].clone();
         let has_infected: bool = self.nodes[noninfected].become_infected();
         if !has_infected {
             return Err("Err: Tried to infect already infected node.".to_string());
         }
-        self.update_infected_status(infected);
         self.update_infected_status(noninfected);
+        for neighbor in affected_nodes {
+            if self.nodes[neighbor].is_infected() {
+                self.update_infected_status(neighbor);
+            }
+        }
 
         Ok(())
     }
@@ -310,7 +323,6 @@ impl Network {
         if node_count < 2 {
             return 0;
         }
-        let mut temp_count: usize = 0;
         // Connect every node sequentially first to guarantee that every node is connected.
         for node_index in 0..(node_count - 1) {
             self.adjacency_list[node_index].push(node_index + 1);
@@ -365,14 +377,10 @@ impl Network {
             self.config.starting_infected_nodes,
         );
         for node_index in infected_indices.iter() {
-            if self.nodes[node_index].become_infected() {
-                self.update_infected_status(node_index);
-                infected_nodes += 1;
+            if let Err(e) = self.infect_node(node_index) {
+                println!("ERROR:Node {} caused \n{}", node_index, e);
             } else {
-                println!(
-                    "ERROR:\n\tNode {} was already infected before introduction of the infection.",
-                    node_index
-                );
+                infected_nodes += 1;
             }
         }
         infected_nodes

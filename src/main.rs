@@ -17,19 +17,21 @@ use network::MIN_NETWORK_SIZE;
 use network::Network;
 use network::NetworkConfig;
 use std::cmp;
-use std::cmp::max;
 use std::error::Error;
 use std::io;
 use std::io::Write;
 
-const DEFAULT_NETWORK_SIZE: usize = 4;
-const DEFAULT_STEP_INCREMENT: usize = 1;
+const DEFAULT_NETWORK_SIZE: usize = 50;
 /// For valid chances between 0 and 100.
-pub const DEFAULT_CONNECTION_CHANCE: usize = 30;
+const DEFAULT_CONNECTION_CHANCE: usize = 30;
 /// For valid chances between 0 and 100.
-pub const DEFAULT_INFECTION_CHANCE: usize = 30;
+const DEFAULT_INFECTION_CHANCE: usize = 30;
+const DEFAULT_STEPS: usize = 5;
 
+/// Minimum step increment allowed for the simulation.
 const MIN_STEPS: usize = 1;
+/// Maximum step increment allowed for the simulation.
+const MAX_STEPS: usize = 1000;
 
 /// The entry point of the network simulation.
 ///
@@ -38,8 +40,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("Welcome to `infectionode`!");
 
     let mut engine: NetworkEngine = NetworkEngine::configure_simulation()?;
-
-    let mut option: usize = 0;
 
     loop {
         if engine.user_interface() {
@@ -58,6 +58,7 @@ struct NetworkEngine {
     network: Network,
     current_step: usize,
     step_increment: usize,
+    is_finished: bool,
 }
 
 /// Checks for invalid input, lower and upper bounds for the input, if any errors encountered, resorting to the default value isntead of user provided value.
@@ -114,16 +115,6 @@ macro_rules! usize_input {
 }
 
 impl NetworkEngine {
-    /// Starts the simulation.
-    pub fn run(&mut self) {
-        todo!()
-    }
-
-    /// Ends the simulation.
-    pub fn exit(&mut self) {
-        todo!()
-    }
-
     /// Configures the simulation.
     ///
     /// Configuration of the network rebuilds the network from scratch.
@@ -180,14 +171,15 @@ impl NetworkEngine {
         };
 
         // Network instance configured by the user.
-        let mut configured_network: Network = Network::new(config)?;
+        let configured_network: Network = Network::new(config)?;
 
         // Final simulation creation.
-        let mut sim: Result<NetworkEngine, String> = Ok(Self {
+        let sim: Result<NetworkEngine, String> = Ok(Self {
             network: configured_network,
             current_step: 0,
-            step_increment: 0,
+            step_increment: DEFAULT_STEPS,
             previous_option: 0,
+            is_finished: false,
         });
 
         sim
@@ -197,6 +189,7 @@ impl NetworkEngine {
     ///
     /// Returns true if the user interface wants to stop.
     pub fn user_interface(&mut self) -> bool {
+        let optional_denial: &str = if self.is_finished { "\u{1F6AB} " } else { "" };
         println!("\n");
         println!("==============================================");
         println!("==============================================");
@@ -210,10 +203,14 @@ impl NetworkEngine {
             self.step_increment
         );
         println!("\t`Enter` to continue... (or any non-number).");
-        println!("1: Step-in");
-        println!("2: Print `Network Adjacency List`");
-        println!("3: Skip Simulation to the End.");
-        println!("4: Print `Network Legend'");
+        println!(
+            "{}1: Progress Simulation by {} Steps",
+            optional_denial, self.step_increment
+        );
+        println!("{}2: Skip Simulation to the End.", optional_denial);
+        println!("3: Configure Step Increment");
+        println!("3: Print Network Adjacency List");
+        println!("4: Print Network Legend");
         println!("0: Exit.");
         println!("==============================================");
         println!("==============================================");
@@ -233,23 +230,61 @@ impl NetworkEngine {
                 should_exit = true;
             }
             1 => {
-                println!("--> Stepping...");
-                println!("{}", delimiter);
-                self.step()
+                if self.is_finished {
+                    println!("Cannot continue, simulation is finished.");
+                } else {
+                    println!("--> Making {} steps...", self.step_increment);
+                    println!("{}", delimiter);
+                    self.progress_steps();
+                }
             }
             2 => {
-                println!("--> Printing Network...");
-                println!("{}", delimiter);
-                self.print_network();
+                if self.is_finished {
+                    println!("Cannot continue, simulation is finished.");
+                } else {
+                    println!("--X Performing Entire Simulation...");
+                    println!("{}", delimiter);
+                    let mut steps_done: usize = 1;
+                    while !self.network.are_all_infected() && !self.network.is_stalled() {
+                        if let Err(e) = self.step() {
+                            println!("Error occured at step {}, aborting...\n{}", steps_done, e);
+                            break;
+                        }
+                        steps_done += 1;
+                    }
+                    self.is_finished = true;
+                    println!("Simulation is finished.");
+                    self.print_status();
+                    println!("=> Completed {} steps.", self.current_step);
+                }
             }
             3 => {
-                println!("--X Not implemented!");
-                println!("{}", delimiter);
+                if self.is_finished {
+                    println!("Cannot continue, simulation is finished.");
+                } else {
+                    println!("--> Configuring Step Increments...");
+                    let increments: usize = usize_input!(
+                        format!(
+                            "Configure the step increments.\n\tMIN: {}\n\tMAX: {}",
+                            MIN_STEPS, MAX_STEPS
+                        ),
+                        DEFAULT_STEPS,
+                        MIN_STEPS,
+                        MAX_STEPS
+                    );
+                    self.step_increment = increments;
+                    println!("Using {} step incremenets.", increments);
+                }
             }
             4 => {
                 println!("--> Printing Legend...");
                 println!("{}", delimiter);
                 Network::print_legend();
+            }
+            5 => {
+                println!("--> Printing Network...");
+                println!("{}", delimiter);
+                self.print_network();
             }
             _ => {
                 println!("--X Option: {} not found!", option);
@@ -263,57 +298,73 @@ impl NetworkEngine {
         should_exit
     }
 
-    /// Advances the simulation by one step.
-    pub fn step(&mut self) {
-        // Stop if the simulation is done.
-        if self.is_finished() {
-            println!("Simulation has already infected every node.");
-            self.print_status();
-            return;
+    /// Progresses the simulation by the steps specified by `step_increment`.
+    pub fn progress_steps(&mut self) {
+        let errors: usize = 0;
+        let mut infected_nodes: usize = 0;
+        for _step in self.current_step..self.current_step + self.step_increment {
+            match self.step() {
+                Ok(is_infected) => {
+                    if is_infected {
+                        infected_nodes += 1;
+                    }
+                }
+                Err(e) => {
+                    println!("{}", e);
+                    break;
+                }
+            }
         }
+        self.print_status();
 
+        println!("=> {} errors occured", errors);
+        println!("=> {} new infected nodes", infected_nodes);
+        println!("=> Completed {} steps.", self.current_step);
+    }
+
+    /// Advances the simulation by one step.
+    fn step(&mut self) -> Result<bool, String> {
+        // Stop if the simulation is done.
+        if self.network.are_all_infected() {
+            self.is_finished = true;
+            return Err(
+                "\u{26A0}\u{FE0F} Ending the simulation...\nAll nodes have been infected!"
+                    .to_string(),
+            );
+        } else if self.network.is_stalled() {
+            self.is_finished = true;
+            return Err(
+                "\u{26A0}\u{FE0F} Ending the simulation...\nInfected nodes cannot infect any more nodes!".to_string()
+            );
+        }
         // Give every previously active infected node one attempt.
-        let mut successful_infection = false;
-        let mut success_message: String;
-
-        match self.network.attempt_infection() {
+        let to_return: Result<bool, String> = match self.network.attempt_infection() {
             Ok((source, target, true)) => {
-                successful_infection = true;
-                success_message = format!("Node {} succeded to infect {}", source, target);
+                println!(
+                    "\u{2705} Node #{} succeeded infected node #{}.",
+                    source, target
+                );
+                Ok(true)
             }
             Ok((source, target, false)) => {
-                success_message = format!("Node {} failed to infect {}", source, target);
+                println!(
+                    "\u{274C} Node #{} failed to infect Node #{}.",
+                    source, target
+                );
+                Ok(false)
             }
-            Err(error) => {
-              success_message = format!("Infection error: {}", error)
-            },
-        }
+            Err(error) => Err(format!("\u{26D4} Infection error:\n{}", error))
+        };
 
         // Advance simulation clock.
         self.current_step += 1;
 
-        println!("Step {} completed. {}", self.current_step, success_message);
-
-        self.print_status();
-
-        if self.is_finished() {
-            println!("All nodes have been infected!");
-        }
-        /*
-        } else if !self.network.has_active_infections() {
-            println!("Infection spread has stopped.");
-        }
-        */
+        to_return
     }
 
     /// Prints the network.
     pub fn print_network(&self) {
         self.network.print_adjacency_list()
-    }
-
-    /// Determinea whether the simulation should terminate.
-    fn is_finished(&self) -> bool {
-        self.network.are_all_infected()
     }
 
     /// Prints the current network statistics.
@@ -341,6 +392,7 @@ impl NetworkEngine {
     }
 
     /// Generates the final simulation report.
+    #[warn(dead_code)]
     fn print_report(&self) {
         todo!()
     }
