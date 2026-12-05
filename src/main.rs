@@ -28,6 +28,7 @@ const DEFAULT_NETWORK_SIZE: usize = 50;
 const DEFAULT_CONNECTION_CHANCE: usize = 30;
 /// For valid chances between 0 and 100.
 const DEFAULT_INFECTION_CHANCE: usize = 30;
+const DEFAULT_DETECTION_CHANCE: usize = 20;
 const DEFAULT_STEPS: usize = 5;
 
 /// Minimum step increment allowed for the simulation.
@@ -164,12 +165,23 @@ impl NetworkEngine {
             100
         );
 
+        let detection_chance: usize = usize_input!(
+            format!(
+                "Configure the detection chance. \n\tMIN: {}\n\tMAX: {}",
+                0, 100
+            ),
+            DEFAULT_DETECTION_CHANCE,
+            0,
+            100
+        );
+
         // Configuration for the network.
         let config: NetworkConfig = NetworkConfig {
             network_size,
             connection_chance,
             infection_chance,
             starting_infected_nodes,
+            detection_chance,
         };
 
         // Network instance configured by the user.
@@ -377,6 +389,7 @@ impl NetworkEngine {
         let infected = self.network.get_infected_count();
         let healthy = self.network.get_healthy_count();
         let active_infected = self.network.get_active_infected_count();
+        let banned_infected = self.network.get_banned_count();
 
         println!();
         println!("+--------------------------------------+");
@@ -389,6 +402,7 @@ impl NetworkEngine {
         println!("| Healthy Nodes:   {:>19} |", healthy);
         println!("| Infected Nodes:  {:>19} |", infected);
         println!("| Active Infected Nodes:  {:>19} |", active_infected);
+        println!("| Banned Infected  Nodes:  {:>19} |", active_infected);
         println!("+--------------------------------------+");
         println!();
     }
