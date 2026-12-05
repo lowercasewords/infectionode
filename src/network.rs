@@ -80,6 +80,8 @@ pub struct Network {
     config: NetworkConfig,
     /// The indices of the infected nodes in the `nodes` list which have at least one uninfected neighbor node.
     active_infected: Vec<usize>,
+    /// List of the banned nodes, they must be infected.
+    banned_nodes: Vec<usize>,
 }
 
 /// Configuration values for the Network applied during the creation of said network.
@@ -95,23 +97,61 @@ pub struct NetworkConfig {
     pub starting_infected_nodes: usize,
 }
 
+/// Provides the list of erros for the Network and Nodes
+#[derive(Debug, Clone)]
+pub enum NetworkError {
+    /// The provided node by the index was not found in the list of existing nodes.
+    NodeNotFound {
+        /// The index of the not found node
+        node_index: usize,
+    },
+    /// The provided input for the configuration of the network was invalid.
+    InputBound {
+        /// Provided invalid input.
+        input: usize,
+        /// Minimum allowed input (inclusive).
+        min: usize,
+        /// Maximum allowed input (inclusive).
+        max: usize,
+    },
+}
+
+impl std::fmt::Display for NetworkError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NodeNotFound { node_index } => {
+                write!(f, "The node at index {} does not exist.", node_index)
+            }
+            Self::InputBound { input, min, max } => write!(
+                f,
+                "Invalid input size x={input}. Must be bound by {min} <= x <= {max}."
+            ),
+        }
+    }
+}
+
+impl std::error::Error for NetworkError {}
+
 impl Network {
-    pub fn new(config: NetworkConfig) -> Result<Self, String> {
+    pub fn new(config: NetworkConfig) -> Result<Self, NetworkError> {
         if Self::is_nonvalid_network_size(config.network_size) {
-            return Err(format!(
-                "Cannot create network of size {}. Must be at least {} and at most {}.",
-                config.network_size, MIN_NETWORK_SIZE, MAX_NETWORK_SIZE
-            ));
+            return Err(NetworkError::InputBound {
+                input: config.network_size,
+                min: MIN_NETWORK_SIZE,
+                max: MAX_NETWORK_SIZE,
+            });
         } else if config.connection_chance > 100 {
-            return Err(format!(
-                "Cannot specify connection chance of {}. Must be at least 0% and at most 100%.",
-                config.connection_chance
-            ));
+            return Err(NetworkError::InputBound {
+                input: config.connection_chance,
+                min: 0,
+                max: 100,
+            });
         } else if config.infection_chance < MIN_INFECTION_CHANCE || config.infection_chance > 100 {
-            return Err(format!(
-                "Cannot specify infection chance of {}. Must be at least {}% and at most 100%.",
-                config.infection_chance, MIN_INFECTION_CHANCE
-            ));
+            return Err(NetworkError::InputBound {
+                input: config.infection_chance,
+                min: MIN_INFECTION_CHANCE,
+                max: 100,
+            });
         }
 
         println!("Generating barebone network...");
@@ -121,6 +161,7 @@ impl Network {
             nodes: vec![Node::new(); config.network_size],
             adjacency_list: vec![Vec::new(); config.network_size],
             active_infected: Vec::with_capacity(max(1, config.network_size / 2)),
+            banned_nodes: Vec::with_capacity(max(1, config.network_size / 2)),
         };
         println!(
             "-> Successfully generated barebone network of size {}.",
@@ -195,9 +236,28 @@ impl Network {
         self.nodes.len()
     }
 
+    /// Returns true if the given node is infected.
+    ///
+    /// # Errors
+    ///
+    /// Function will return an error if:
+    /// * `NetworkError:NodeNotFound` -> The provided node index parameter is does not map to the node in the network.
+    pub fn is_infected(&self, node_i: usize) -> Result<bool, NetworkError> {
+        if let Some(node) = self.nodes.get(node_i) {
+            Ok(node.is_infected())
+        } else {
+            Err(NetworkError::NodeNotFound { node_index: node_i })
+        }
+    }
+
     /// Returns the total number of active infected nodes.
     pub fn get_active_infected_count(&self) -> usize {
         self.active_infected.len()
+    }
+
+    /// Returns the number of banned (infected) nodes.
+    pub fn get_banned_count(&self) -> usize {
+        self.banned_nodes.len()
     }
 
     /// Returns whether all nodes are infected.
@@ -222,6 +282,23 @@ impl Network {
             .copied()
             .filter(|&v2| !self.nodes[v2].is_infected())
             .choose(&mut rand::rng())
+    }
+
+    /// Bans the infected node from the network.
+    ///
+    /// The ban prevents the given infected node from infecting any other node.
+    ///
+    /// # Errors
+    ///
+    /// Function will return an error if:
+    /// * `NetworkError:NodeNotFound` -> The provided node index is does not map to the node in the network.
+    fn ban_node(&mut self, node_i: usize) -> Result<(), NetworkError> {
+        if !self.nodes.get(node_i).is_some() {
+            return Err(NetworkError::NodeNotFound { node_index: node_i });
+        } else if !self.banned_nodes.contains(&node_i) {
+            self.banned_nodes.push(node_i);
+        }
+        Ok(())
     }
 
     /// Returns the index of a random healthy node next to the infected node to infected.

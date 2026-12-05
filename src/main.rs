@@ -16,6 +16,8 @@ use network::MIN_NETWORK_SIZE;
 
 use network::Network;
 use network::NetworkConfig;
+use network::NetworkError;
+
 use std::cmp;
 use std::error::Error;
 use std::io;
@@ -118,7 +120,7 @@ impl NetworkEngine {
     /// Configures the simulation.
     ///
     /// Configuration of the network rebuilds the network from scratch.
-    pub fn configure_simulation() -> Result<Self, String> {
+    pub fn configure_simulation() -> Result<Self, NetworkError> {
         let network_size: usize = usize_input!(
             format!(
                 "Configure # of nodes in the network.\n\tMIN: {}\n\tMAX: {}",
@@ -174,7 +176,7 @@ impl NetworkEngine {
         let configured_network: Network = Network::new(config)?;
 
         // Final simulation creation.
-        let sim: Result<NetworkEngine, String> = Ok(Self {
+        let sim: Result<NetworkEngine, NetworkError> = Ok(Self {
             network: configured_network,
             current_step: 0,
             step_increment: DEFAULT_STEPS,
@@ -353,7 +355,7 @@ impl NetworkEngine {
                 );
                 Ok(false)
             }
-            Err(error) => Err(format!("\u{26D4} Infection error:\n{}", error))
+            Err(error) => Err(format!("\u{26D4} Infection error:\n{}", error)),
         };
 
         // Advance simulation clock.
