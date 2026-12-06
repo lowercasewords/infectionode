@@ -38,6 +38,7 @@ const MAX_STEPS: usize = 1000;
 
 /// The entry point of the network simulation.
 ///
+/// Returns true if the entire network has been infected during the simulation, or false if the infection has failed to infect the entire network.
 /// Allows user to run one network simulation at the time with different allowed configurations.
 fn main() -> Result<(), Box<dyn Error>> {
     println!("Welcome to `infectionode`!");
@@ -50,7 +51,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             break;
         }
     }
-
     Ok(())
 }
 
@@ -204,6 +204,8 @@ impl NetworkEngine {
     /// Returns true if the user interface wants to stop.
     pub fn user_interface(&mut self) -> bool {
         let optional_denial: &str = if self.is_finished { "\u{1F6AB} " } else { "" };
+        let network_infected: bool = self.network.get_healthy_count() == 0;
+
         println!("\n");
         println!("==============================================");
         println!("==============================================");
@@ -216,15 +218,25 @@ impl NetworkEngine {
             "============ Step Increment: {} ============",
             self.step_increment
         );
+
+        if self.is_finished {
+            println!("Simulation is finished.");
+            if network_infected {
+                println!("Entire network has been infected!");
+            } else {
+                println!("Infection failed to spread to every node.");
+            }
+        }
         println!("\t`Enter` to continue... (or any non-number).");
         println!(
-            "{}1: Progress Simulation by {} Steps",
+            "{}1: Progress Simulation by {} Steps.",
             optional_denial, self.step_increment
         );
         println!("{}2: Skip Simulation to the End.", optional_denial);
-        println!("3: Configure Step Increment");
-        println!("3: Print Network Adjacency List");
-        println!("4: Print Network Legend");
+        println!("{}3: Configure Step Increment.", optional_denial);
+        println!("4: Print Network Legend.");
+        println!("5: Print Network Adjacency List.");
+        println!("6: Print Network Statistics.");
         println!("0: Exit.");
         println!("==============================================");
         println!("==============================================");
@@ -300,6 +312,11 @@ impl NetworkEngine {
                 println!("{}", delimiter);
                 self.print_network();
             }
+            6 => {
+                println!("--> Printing Statistics...");
+                println!("{}", delimiter);
+                self.print_status();
+            }
             _ => {
                 println!("--X Option: {} not found!", option);
                 println!("{}", delimiter);
@@ -337,37 +354,50 @@ impl NetworkEngine {
     }
 
     /// Advances the simulation by one step.
-    fn step(&mut self) -> Result<bool, String> {
+    fn step(&mut self) -> Result<bool, NetworkError> {
         // Stop if the simulation is done.
         if self.network.are_all_infected() {
             self.is_finished = true;
-            return Err(
-                "\u{26A0}\u{FE0F} Ending the simulation...\nAll nodes have been infected!"
-                    .to_string(),
-            );
+            println!("\u{26A0}\u{FE0F} Ending the simulation...\nAll nodes have been infected!");
+            return Err(NetworkError::InfectionDeadend {});
         } else if self.network.is_stalled() {
             self.is_finished = true;
-            return Err(
-                "\u{26A0}\u{FE0F} Ending the simulation...\nInfected nodes cannot infect any more nodes!".to_string()
+            println!(
+                "\u{26A0}\u{FE0F} Ending the simulation...\nInfected nodes cannot infect any more nodes!"
             );
+            return Err(NetworkError::InfectionDeadend {});
         }
         // Give every previously active infected node one attempt.
-        let to_return: Result<bool, String> = match self.network.attempt_infection() {
-            Ok((source, target, true)) => {
+        let to_return: Result<bool, NetworkError> = match self.network.attempt_infection() {
+            Ok((source, target, 0)) => {
                 println!(
                     "\u{2705} Node #{} succeeded infected node #{}.",
                     source, target
                 );
                 Ok(true)
             }
-            Ok((source, target, false)) => {
+            Ok((source, target, 1)) => {
                 println!(
                     "\u{274C} Node #{} failed to infect Node #{}.",
                     source, target
                 );
                 Ok(false)
             }
-            Err(error) => Err(format!("\u{26D4} Infection error:\n{}", error)),
+            Ok((source, target, 2)) => {
+                println!(
+                    "\u{2757} Node #{} banned trying to infect Node #{}.",
+                    source, target
+                );
+                Ok(false)
+            }
+            Ok((source, target, _)) => {
+                println!("Unknown result of the step!");
+                Err(NetworkError::InvalidAction {})
+            }
+            Err(error) => {
+                println!("\u{2757} Infection error:==>\n{}\n<==", error);
+                Err(error)
+            }
         };
 
         // Advance simulation clock.
@@ -395,14 +425,26 @@ impl NetworkEngine {
         println!("+--------------------------------------+");
         println!("|          NETWORK STATISTICS          |");
         println!("+--------------------------------------+");
-        println!("| Current Step:    {:>19} |", self.current_step);
-        println!("| Step Increment:   {:>19} |", self.step_increment);
+        println!("| Current Step:    {:>5} |", self.current_step);
+        println!("| Step Increment:   {:>5} |", self.step_increment);
         println!("+--------------------------------------+");
-        println!("| Total Nodes:     {:>19} |", total);
-        println!("| Healthy Nodes:   {:>19} |", healthy);
-        println!("| Infected Nodes:  {:>19} |", infected);
-        println!("| Active Infected Nodes:  {:>19} |", active_infected);
-        println!("| Banned Infected  Nodes:  {:>19} |", active_infected);
+        println!("| Total Nodes:     {:>5} |", total);
+        println!(
+            "| Healthy Nodes: {}  {:>5} |",
+            crate::network::Status::Healthy.to_icon(),
+            healthy
+        );
+        println!(
+            "| Infected Nodes: {} {:>5} |",
+            crate::network::Status::Dangerous.to_icon(),
+            infected
+        );
+        println!("| Active Infected Nodes:  {:>5} |", active_infected);
+        println!(
+            "| Banned Infected Nodes: {}  {:>5} |",
+            crate::network::Status::Banned.to_icon(),
+            banned_infected
+        );
         println!("+--------------------------------------+");
         println!();
     }

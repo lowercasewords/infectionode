@@ -12,8 +12,8 @@ pub const MIN_NETWORK_SIZE: usize = 2;
 pub const MIN_INFECTION_CHANCE: usize = 1;
 
 /// Exists to represent the status of a node instance via text icon.
-#[derive(Default, Clone, PartialEq)]
-enum Status {
+#[derive(Default, Clone, PartialEq, Debug)]
+pub enum Status {
     Dangerous,
     #[default]
     Healthy,
@@ -21,11 +21,11 @@ enum Status {
     Banned,
 }
 impl Status {
-    fn to_char(&self) -> char {
+    pub fn to_icon(&self) -> &str {
         match self {
-            Status::Dangerous => '\u{1F9A0}',
-            Status::Healthy => '\u{1F7E2}',
-            Status::Banned => '\u{26D4}',
+            Status::Dangerous => "\u{26A0}\u{FE0F}",
+            Status::Healthy => "\u{1F7E2}",
+            Status::Banned => "\u{26D4}",
         }
     }
 }
@@ -47,13 +47,32 @@ impl Node {
     }
     /// Turns `this` instance of the node into infected node.
     ///
-    /// Returns true if the node was not infected beforehand.
-    fn become_infected(&mut self) -> bool {
-        if self.status == Status::Dangerous {
-            false
+    /// # Errors
+    ///
+    /// `Network::DuplicateInfection`: if attempted to infect already duplicated node
+    fn become_infected(&mut self) -> Result<(), NetworkError> {
+        if self.status == Status::Dangerous || self.status == Status::Banned {
+            Err(NetworkError::DuplicateInfection {})
         } else {
             self.status = Status::Dangerous;
-            true
+            Ok(())
+        }
+    }
+
+    /// Turns `this` infected instance of the node into banned node.
+    ///
+    /// # Errors
+    ///
+    /// `NetworkError::DuplicateBan`: if attempted to ban already banned node.
+    /// `NetworkError::InvalidBan`: if attempted to ban a node that cannot be banned.
+    fn ban_node(&mut self) -> Result<(), NetworkError> {
+        if self.status == Status::Banned {
+            Err(NetworkError::DuplicateBan {})
+        } else if self.status == Status::Dangerous {
+            self.status = Status::Banned;
+            Ok(())
+        } else {
+            Err(NetworkError::InvalidBan {})
         }
     }
 
@@ -73,8 +92,8 @@ impl Node {
     }
 
     /// Returns the text character representation of the status of this node.
-    pub fn get_icon(&self) -> char {
-        self.status.to_char()
+    pub fn get_icon(&self) -> &str {
+        self.status.to_icon()
     }
 }
 
@@ -114,6 +133,8 @@ pub struct NetworkConfig {
 /// Provides the list of erros for the Network and Nodes
 #[derive(Debug, Clone)]
 pub enum NetworkError {
+    /// No more infections can occur, but attempt was made.
+    InfectionDeadend {},
     /// The provided node by the index was not found in the list of existing nodes.
     NodeNotFound {
         /// The index of the not found node
@@ -131,30 +152,29 @@ pub enum NetworkError {
         max: usize,
     },
     /// Attempted to infect the referenced node that has already been infected.
-    DuplicateInfection {
-        /// The referenced index.
-        node_index: usize,
-    },
-    /// Attempted to ban the referenced node that has already been banned.
-    DuplicateBan {
-        /// The referenced index.
-        node_index: usize,
-    },
-    /// Attempted to ban a non-infected referenced node.
-    InvalidBan {
-        /// The referenced index.
-        node_index: usize,
-    },
+    DuplicateInfection {},
+    /// Attempted to ban the node that has already been banned.
+    DuplicateBan {},
+    /// Attempted to ban a non-infected node.
+    InvalidBan {},
     /// Banned referenced node attempted infection.
     BannedTriedInfecting {
         /// The referenced index.
         node_index: usize,
     },
+    /// Invalid action was performed
+    InvalidAction {},
 }
 
 impl std::fmt::Display for NetworkError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InfectionDeadend {} => {
+                write!(
+                    f,
+                    "Cannot perform anymore actions, no more infections can occur!"
+                )
+            }
             Self::NodeNotFound { node_index } => {
                 write!(f, "The node at index {} does not exist.", node_index)
             }
@@ -165,26 +185,14 @@ impl std::fmt::Display for NetworkError {
                 f,
                 "Invalid input size x={input}. Must be bound by {min} <= x <= {max}."
             ),
-            Self::DuplicateInfection { node_index } => {
-                write!(
-                    f,
-                    "Cannot infect node at index {} as it is already infected.",
-                    node_index
-                )
+            Self::DuplicateInfection {} => {
+                write!(f, "Cannot infect node as it is already infected.")
             }
-            Self::DuplicateBan { node_index } => {
-                write!(
-                    f,
-                    "Cannot ban the node at index {} as it is already banned.",
-                    node_index
-                )
+            Self::DuplicateBan {} => {
+                write!(f, "Cannot ban the node that is it is already banned.")
             }
-            Self::InvalidBan { node_index } => {
-                write!(
-                    f,
-                    "Cannot ban the node at index {} as it is not infected.",
-                    node_index
-                )
+            Self::InvalidBan {} => {
+                write!(f, "Cannot ban the node as it is not infected.")
             }
             Self::BannedTriedInfecting { node_index } => {
                 write!(
@@ -193,6 +201,9 @@ impl std::fmt::Display for NetworkError {
                     node_index
                 )
             }
+            Self::InvalidAction {} => {
+                write!(f, "Unknown Invalid action has been performed")
+            }
         }
     }
 }
@@ -200,6 +211,11 @@ impl std::fmt::Display for NetworkError {
 impl std::error::Error for NetworkError {}
 
 impl Network {
+    /// Creates the configured Network.
+    ///
+    /// # Errors
+    ///
+    /// `NetworkError::InputBound`: the provided configuration value was out of bounds!
     pub fn new(config: NetworkConfig) -> Result<Self, NetworkError> {
         if Self::is_nonvalid_network_size(config.network_size) {
             return Err(NetworkError::InputBound {
@@ -217,6 +233,12 @@ impl Network {
             return Err(NetworkError::InputBound {
                 input: config.infection_chance,
                 min: MIN_INFECTION_CHANCE,
+                max: 100,
+            });
+        } else if config.detection_chance > 100 {
+            return Err(NetworkError::InputBound {
+                input: config.detection_chance,
+                min: 0,
                 max: 100,
             });
         }
@@ -262,16 +284,16 @@ impl Network {
             "Detected infection attempt will ban the infection node from the network, preventing that node from spreading the infection."
         );
         println!("-- Node Status Icons (In the Adjacency List) --");
-        println!("\tDangerous Infected node: {}", Status::Dangerous.to_char());
-        println!("\tHealthy Vulnerable node: {}", Status::Healthy.to_char());
-        println!("\tBanned Infected node: {}", Status::Banned.to_char());
+        println!("\tDangerous Infected node: {}", Status::Dangerous.to_icon());
+        println!("\tHealthy Vulnerable node: {}", Status::Healthy.to_icon());
+        println!("\tBanned Infected node: {}", Status::Banned.to_icon());
     }
 
     /// Prints this Network as the adjacency list.
     pub fn print_adjacency_list(&self) {
         println!("---- NETWORK ----");
         for (v1, v2s) in self.adjacency_list.iter().enumerate() {
-            let v1_status: char = self.nodes[v1].get_icon();
+            let v1_status: &str = self.nodes[v1].get_icon();
             if v2s.is_empty() {
                 println!("({},{}): None", v1, v1_status);
             } else {
@@ -312,7 +334,7 @@ impl Network {
     /// # Errors
     ///
     /// Function will return an error if:
-    /// * `NetworkError:NodeNotFound` -> The provided node index parameter is does not map to the node in the network.
+    /// `NetworkError:NodeNotFound` -> The provided node index parameter is does not map to the node in the network.
     pub fn is_infected(&self, node_i: usize) -> Result<bool, NetworkError> {
         if let Some(node) = self.nodes.get(node_i) {
             Ok(node.is_infected())
@@ -328,10 +350,7 @@ impl Network {
 
     /// Returns the number of banned (infected) nodes.
     pub fn get_banned_count(&self) -> usize {
-        self.nodes
-            .iter()
-            .filter(|&node_i| node_i.is_banned())
-            .count()
+        self.nodes.iter().filter(|&node| node.is_banned()).count()
     }
 
     /// Returns whether all nodes are infected.
@@ -365,12 +384,13 @@ impl Network {
     /// # Errors
     ///
     /// Function will return an error if:
-    /// * `NetworkError:NodeNotFound` -> The provided node index is does not map to the node in the network.
+    /// `NetworkError:NodeNotFound` -> The provided node index is does not map to the node in the network.
     fn ban_node(&mut self, node_i: usize) -> Result<(), NetworkError> {
-        let Some(node) = self.nodes.get(node_i) else {
+        let Some(node) = self.nodes.get_mut(node_i) else {
             return Err(NetworkError::NodeNotFound { node_index: node_i });
         };
 
+        node.ban_node()?;
         self.active_infected.retain(|&banned_i| banned_i != node_i);
 
         Ok(())
@@ -387,8 +407,17 @@ impl Network {
 
     /// Attempts to infect a neighboring node.
     ///
-    /// Returns the two vertices corresponding to infected and healthy nodes, respectivelly, with boolean indicating whether infected node infected the healthy node.
-    pub fn attempt_infection(&mut self) -> Result<(usize, usize, bool), NetworkError> {
+    /// Returns the two vertices corresponding to infected and healthy nodes, respectivelly, with number indicating the result:
+    /// `0`: Infection was sucessful.
+    /// `1`: Infection was unsucessful, not ban.
+    /// `2`: Infection was unsucessful, infection node was banned.
+    ///
+    /// # Errors
+    ///
+    /// `NetworkError::NodeInvalid`: If the valid infection node that will attempt the infection c could not have been picked, or if its neightbor, the valid noninfected node, that will be attempted to be infected could not have been picked.
+    /// `NetworkError::NodeNotFound`: If the provided noninfected node was not found.
+    /// `NetworkError::DuplicateInfection`: If the provided noninfected node was actually infected.
+    pub fn attempt_infection(&mut self) -> Result<(usize, usize, usize), NetworkError> {
         let mut rng = rand::rng();
         // Check for valid infection source.
         let Some(source) = self.choose_infection() else {
@@ -399,16 +428,28 @@ impl Network {
             return Err(NetworkError::NodeInvalid {});
         };
 
-        // Actual infection
+        // Actual infection attempt
         if rng.random_range(0..100) < self.config.infection_chance {
             self.infect_node(target)?;
-            Ok((source, target, true))
-        } else {
-            Ok((source, target, false))
+            Ok((source, target, 0))
+        }
+        // Failed attempt
+        else {
+            if rng.random_range(0..100) < self.config.detection_chance {
+                self.ban_node(source)?;
+                Ok((source, target, 2))
+            } else {
+                Ok((source, target, 1))
+            }
         }
     }
 
     /// Performs a successful infection on a noninfected node.
+    ///
+    /// # Errors
+    ///
+    /// `NetworkError::NodeNotFound`: If the provided noninfected node was not found.
+    /// `NetworkError::DuplicateInfection`: If the provided noninfected node was actually infected.
     fn infect_node(&mut self, noninfected: usize) -> Result<(), NetworkError> {
         if !self.nodes.get(noninfected).is_some() {
             return Err(NetworkError::NodeNotFound {
@@ -416,12 +457,7 @@ impl Network {
             });
         };
         let affected_nodes = self.adjacency_list[noninfected].clone();
-        let has_infected: bool = self.nodes[noninfected].become_infected();
-        if !has_infected {
-            return Err(NetworkError::DuplicateInfection {
-                node_index: noninfected,
-            });
-        }
+        self.nodes[noninfected].become_infected()?;
         self.update_infected_status(noninfected);
         for neighbor in affected_nodes {
             if self.nodes[neighbor].is_infected() {
@@ -432,12 +468,13 @@ impl Network {
         Ok(())
     }
 
-    /// Updates the active status for a given infected nodes
+    /// Updates the active status for a given infected node. This ensures that the provided infected node is indeed active, meaning it is not banned and is connected to at least one healthy node to infect.
     fn update_infected_status(&mut self, infected_i: usize) {
         // Is our infected node an active note?
-        let is_active: bool = self.adjacency_list[infected_i]
-            .iter()
-            .any(|&v2| !self.nodes[v2].is_infected());
+        let is_active: bool = !self.nodes[infected_i].is_banned()
+            && self.adjacency_list[infected_i]
+                .iter()
+                .any(|&v2| !self.nodes[v2].is_infected());
 
         match is_active {
             true => {
@@ -460,7 +497,7 @@ impl Network {
     ///
     /// Every node will always have at least one connection to the other node.
     /// All connections/edges must be undirected.
-    /// Returns the number of created
+    /// Returns the number of created.
     fn generate_edges(&mut self) -> usize {
         let node_count = self.get_node_count();
         let mut rng = rand::rng();
@@ -505,6 +542,12 @@ impl Network {
     /// Introduces the initial infection into the network.
     ///
     /// Returns the number of infected nodes.
+    ///
+    /// # Errors
+    ///
+    /// `NetworkError::NodeInvalid`: If the configured number of nodes do not match the actual size of the network.
+    /// `NetworkError::NodeNotFound`: If the provided noninfected node was not found.
+    /// `NetworkError::DuplicateInfection`: If the provided noninfected node was actually infected.
     fn introduce_infection(&mut self) -> Result<usize, NetworkError> {
         let mut rng = rand::rng();
         // This counter acts more as the confirmation that a set number of nodes that require to be infected actually become infected.
@@ -513,7 +556,7 @@ impl Network {
         if self.config.starting_infected_nodes > self.get_node_count()
             || self.config.starting_infected_nodes < 1
         {
-          return Err(NetworkError::NodeInvalid{});
+            return Err(NetworkError::NodeInvalid {});
         }
 
         // Unique set sample of will-be infected nodesc
