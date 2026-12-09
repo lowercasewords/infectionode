@@ -219,15 +219,25 @@ impl NetworkEngine {
             self.step_increment
         );
 
+        // When the finished is finished
         if self.is_finished {
-            println!("Simulation is finished.");
+            // Append characters
+            let preap: &str = "\u{25B6}";
+            let postap: &str = "\u{25C0}";
+
+            println!("-----------------------------");
+            println!("{} Simulation is finished. {}\n", preap, postap);
             if network_infected {
-                println!("Entire network has been infected!");
+                println!("{} Entire network has been infected! {}", preap, postap);
             } else {
-                println!("Infection failed to spread to every node.");
+                println!(
+                    "{} Infection failed to spread to every node. {}",
+                    preap, postap
+                );
             }
+            println!("-----------------------------");
         }
-        println!("\t`Enter` to continue... (or any non-number).");
+        println!("\n\tPress `Enter` to continue... (or any non-number).");
         println!(
             "{}1: Progress Simulation by {} Steps.",
             optional_denial, self.step_increment
@@ -390,7 +400,7 @@ impl NetworkEngine {
                 );
                 Ok(false)
             }
-            Ok((source, target, _)) => {
+            Ok((_, _, _)) => {
                 println!("Unknown result of the step!");
                 Err(NetworkError::InvalidAction {})
             }
@@ -447,11 +457,5 @@ impl NetworkEngine {
         );
         println!("+--------------------------------------+");
         println!();
-    }
-
-    /// Generates the final simulation report.
-    #[warn(dead_code)]
-    fn print_report(&self) {
-        todo!()
     }
 }
