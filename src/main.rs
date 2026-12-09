@@ -1,13 +1,6 @@
 //! By Artur Agalarian
 //!
-//! Simulation Plan for a single run
-//!
-//! 1) Generate a Network Engine
-//!    - Let the user configure the Network
-//! 2) Run the simulation sequentially
-//!    - Print the status of the Network
-//!    - Step & speed are determined by the user
-//! 3) Generate the final thorough report of the network
+//! The entry point of the program, the Network Simulation that interacts with the end user via standard input.
 
 mod network;
 
